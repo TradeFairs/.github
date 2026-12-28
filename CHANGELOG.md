@@ -3,6 +3,15 @@
 Reusable workflow changes, newest first. Konzumenti pinují **explicitní semver tag**
 (`@v2.5.12`); movable `@v2` byl smazán 2026-08-31 (zamrzlý na `9d18565`, viz README).
 
+## v2.5.25 — GitHub Release: poznámky od předchozí verze téže aplikace, selhání nezastaví nasazení
+
+- **`app-release.yml`, krok „Create GitHub Release“**: předchozí značka se hledá přes API podle prefixu aplikace
+  (nejvyšší nižší `X.Y.Z`) a předává se jako `--notes-start-tag`. Incident 2026-12-28 (bvv-platform,
+  bvv-notification-hub 0.10.0, run 52344942717): GitHub si vybral `tradefairs-llm-v0.1.0`, poznámky měly 126 990 znaků
+  (limit 125 000), API vrátilo 422 a `deploy-prod` se přeskočil, i když značka, obraz i bump v `main` existovaly.
+- Nepodaří-li se GitHub Release vytvořit, krok vypíše `::warning::` a nasazení pokračuje. Už existující Release není chyba,
+  běh jde tedy bezpečně zopakovat.
+
 ## v2.5.24 — Pojistka proti zastaralému PR image při promotion (`on_stale_pr_image`)
 
 - **`app-deploy-test.yml`, krok „Resolve PR image"**: po nalezení `:pr-<head sha>` image

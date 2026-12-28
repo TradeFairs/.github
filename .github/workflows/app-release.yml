@@ -684,13 +684,44 @@ jobs:
           fi
 
       - name: Create GitHub Release
+        # Předchozí verze se zadává výslovně. V monorepu si ji GitHub jinak vybere
+        # napříč aplikacemi (2026-12-28 vzal `tradefairs-llm-v0.1.0`), poznámky pak
+        # přerostou limit 125 000 znaků a API vrátí 422.
+        # GitHub Release je jen záznam: značka i obraz už existují a bump je v main,
+        # proto jeho selhání deploy-prod nezastaví (bvv-notification-hub 0.10.0).
         run: |
-          gh release create "$RELEASE_TAG" \
-            --repo "${{ github.repository }}" \
-            --generate-notes \
-            --title "$RELEASE_TAG"
+          PREFIX="${RELEASE_TAG%"$RELEASE_VERSION"}"
+          export PREFIX
+          PREV=$(gh api --paginate "repos/$REPO/git/matching-refs/tags/$PREFIX" --jq '.[].ref' | python3 -c '
+          import os, re, sys
+          prefix = os.environ["PREFIX"]
+          def ver(tag):
+              m = re.fullmatch(re.escape(prefix) + r"(\d+)\.(\d+)\.(\d+)", tag)
+              return tuple(map(int, m.groups())) if m else None
+          cur = ver(os.environ["RELEASE_TAG"])
+          tags = [line.strip().removeprefix("refs/tags/") for line in sys.stdin]
+          older = [t for t in tags if cur and ver(t) and ver(t) < cur]
+          print(max(older, key=ver) if older else "")
+          ') || PREV=""
+          echo "Previous release tag: ${PREV:-none}"
+
+          if [ -n "$PREV" ]; then
+            NOTES=(--generate-notes --notes-start-tag "$PREV")
+          else
+            NOTES=(--notes "Předchozí verze nenalezena, poznámky nejsou vygenerované.")
+          fi
+          if gh release create "$RELEASE_TAG" --repo "$REPO" --verify-tag --title "$RELEASE_TAG" "${NOTES[@]}"; then
+            exit 0
+          fi
+          if gh release view "$RELEASE_TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "GitHub Release $RELEASE_TAG already exists."
+            exit 0
+          fi
+          echo "::warning::GitHub Release $RELEASE_TAG se nepodařilo vytvořit, nasazení pokračuje. Založ ho ručně (gh release create --verify-tag --generate-notes --notes-start-tag <předchozí značka>)."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ inputs.releaseVersion }}
 
   # ── Deploy to prod (self-hosted runner) ──────────────────────────────────────
   deploy-prod:
